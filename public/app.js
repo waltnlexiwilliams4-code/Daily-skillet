@@ -529,6 +529,43 @@ async function viewPlanner() {
     if (!items.length) return toast('No recipes in this week yet.');
     await api('/api/grocery', { body: { items } }); toast('Ingredients sent to your grocery list 🛒'); };
 }
+
+let liveRoom = null;
+async function connectLive(current) {
+  const stage = document.getElementById('live-stage');
+  const status = document.getElementById('live-status');
+  if (!stage || !me) { if (status) status.textContent = 'Log in to watch the live video.'; return; }
+  try {
+    const { url, token, host } = await api('/api/livekit-token', { body: { id: current.id } });
+    const LK = await import('https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.esm.mjs');
+    if (liveRoom) { try { await liveRoom.disconnect(); } catch {} }
+    liveRoom = new LK.Room();
+    liveRoom.on(LK.RoomEvent.TrackSubscribed, track => {
+      const el = track.attach();
+      el.style.cssText = 'width:100%;border-radius:14px;background:#000';
+      el.setAttribute('playsinline', '');
+      stage.appendChild(el);
+    });
+    liveRoom.on(LK.RoomEvent.TrackUnsubscribed, track => track.detach().forEach(el => el.remove()));
+    await liveRoom.connect(url, token);
+    if (host) {
+      await liveRoom.localParticipant.enableCameraAndMicrophone();
+      const pub = liveRoom.localParticipant.getTrackPublication(LK.Track.Source.Camera);
+      if (pub && pub.track) {
+        const el = pub.track.attach();
+        el.muted = true; el.setAttribute('playsinline', '');
+        el.style.cssText = 'width:100%;border-radius:14px;background:#000';
+        stage.appendChild(el);
+      }
+      status.textContent = '🔴 You are broadcasting — viewers can see and hear you now.';
+    } else {
+      status.textContent = 'Connected — video starts when the cook turns their camera on.';
+    }
+  } catch (e) {
+    status.textContent = e.message || 'Live video could not connect. Chat and hearts still work.';
+  }
+}
+
 let liveTimer = null;
 async function viewLive(liveId) {
   clearInterval(liveTimer);
@@ -542,7 +579,7 @@ async function viewLive(liveId) {
       <video id="cam" autoplay muted playsinline style="width:100%;border-radius:14px;background:#000;display:none"></video>
       <div class="actions"><button type="button" class="btn secondary" id="cam-btn">📷 Turn my camera on</button>
       <button class="btn">🔴 Start live</button></div>
-      <p class="small muted">Camera preview works now. Broadcasting your video to viewers needs a streaming service added later — chat and hearts already work for real.</p></form>`
+      <p class="small muted">Start the live, then open it — your camera and mic broadcast to viewers for real.</p></form>`
       : '<div class="card"><a class="btn" href="#/login">Log in to go live</a></div>'}
     <div id="live-list">${lives.length ? lives.map(l => `<div class="card">
       <strong>${l.is_live ? '🔴 LIVE — ' : ''}${esc(l.title)}</strong>
@@ -552,6 +589,8 @@ async function viewLive(liveId) {
       : '<div class="card muted">Nobody is live right now. Be the first!</div>'}</div>
     ${current ? `<section class="card"><h3>${esc(current.title)}</h3>
       <p class="muted">by ${esc(current.author_name)} · <span id="heart-count">❤️ ${current.hearts}</span></p>
+      <div id="live-stage"></div>
+      <p class="small muted" id="live-status"></p>
       <button class="btn" id="heart-btn">❤️ Send a heart</button>
       <h4>Live chat</h4><div id="live-chat"><p class="muted">Loading chat…</p></div>
       ${me ? `<form id="live-chat-form"><input name="body" placeholder="Say something…" required>
@@ -569,6 +608,7 @@ async function viewLive(liveId) {
     const { id } = await api('/api/lives', { body: { title: new FormData(lf).get('title') } });
     location.hash = '#/live/' + id; };
   if (current) {
+    connectLive(current);
     const loadChat = async () => {
       const el = document.getElementById('live-chat'); if (!el) { clearInterval(liveTimer); return; }
       const { chat } = await api(`/api/lives/${current.id}/chat`);
