@@ -1,0 +1,1 @@
+{"description":"Daily Skillet — cooking and baking community website","engines":{"node":">=22.5.0"},"main":"server.js","name":"daily-skillet-website","private":true,"scripts":{"start":"node server.js"},"type":"commonjs","version":"1.0.0"}
